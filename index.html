@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!--
+    onyx_busking YouTube player
+    Host this file on any https website (GitHub Pages is free) and put its URL in
+    Config.YouTube.playerUrl. FiveM's in-game UI sends no Referer header, which YouTube
+    now rejects (Error 153). Playing through this page gives YouTube a real website.
+-->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
+    <title>busking player</title>
+    <style>html, body { margin: 0; background: #000; overflow: hidden; }</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+    const q = new URLSearchParams(location.search);
+    const videoId = (q.get('v') || '').replace(/[^\w-]/g, '').slice(0, 20);
+    const startAt = Math.max(0, parseInt(q.get('t') || '0', 10) || 0);
+    const startVol = Math.max(0, Math.min(100, parseInt(q.get('vol') || '50', 10) || 0));
+    let player = null;
+
+    const send = msg => parent.postMessage(Object.assign({ source: 'onyx-yt' }, msg), '*');
+    send({ type: 'page' });   // lets the game know this page loaded
+
+    if (!videoId) {
+        send({ type: 'error', code: 2 });
+    } else {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        tag.onerror = () => send({ type: 'error', code: 'api' });
+        document.head.appendChild(tag);
+    }
+
+    window.onYouTubeIframeAPIReady = () => {
+        player = new YT.Player('player', {
+            width: 200, height: 200, videoId,
+            playerVars: { autoplay: 1, start: startAt, controls: 0, disablekb: 1, playsinline: 1, rel: 0, origin: location.origin },
+            events: {
+                onReady: e => {
+                    e.target.setVolume(startVol);
+                    e.target.playVideo();
+                    send({ type: 'ready', duration: e.target.getDuration() });
+                },
+                onStateChange: e => {
+                    if (e.data === YT.PlayerState.PLAYING) {
+                        send({ type: 'playing', duration: player.getDuration(), time: player.getCurrentTime() });
+                    } else if (e.data === YT.PlayerState.ENDED) {
+                        send({ type: 'ended' });
+                    }
+                },
+                onError: e => send({ type: 'error', code: e.data })
+            }
+        });
+    };
+
+    window.addEventListener('message', e => {
+        const d = e.data || {};
+        if (!player || typeof player.setVolume !== 'function') return;
+        if (d.cmd === 'volume') player.setVolume(Math.max(0, Math.min(100, d.value | 0)));
+        if (d.cmd === 'stop') player.stopVideo();
+    });
+</script>
+</body>
+</html>
