@@ -42,9 +42,19 @@
                     e.target.setVolume(startVol);
                     e.target.playVideo();
                     send({ type: 'ready', duration: e.target.getDuration() });
+                    // keep the game's notes locked to where the song actually is
+                    setInterval(() => {
+                        if (!player || typeof player.getCurrentTime !== 'function') return;
+                        const data = typeof player.getVideoData === 'function' ? player.getVideoData() : null;
+                        const isAd = data && data.video_id && data.video_id !== videoId;
+                        send({ type: 'time', time: player.getCurrentTime(), playing: !isAd && player.getPlayerState() === YT.PlayerState.PLAYING });
+                    }, 250);
                 },
                 onStateChange: e => {
                     if (e.data === YT.PlayerState.PLAYING) {
+                        // ignore ads: only report once our own video is the one playing
+                        const data = typeof player.getVideoData === 'function' ? player.getVideoData() : null;
+                        if (data && data.video_id && data.video_id !== videoId) return;
                         send({ type: 'playing', duration: player.getDuration(), time: player.getCurrentTime() });
                     } else if (e.data === YT.PlayerState.ENDED) {
                         send({ type: 'ended' });
